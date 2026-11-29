@@ -10,18 +10,18 @@ import {getApiErrorMessage} from "../../../services/apiClient.js";
 /**
  * FeedbackWidget
  * ─────────────────────────────────────────────────────────────────
- * Floating feedback button (bottom-left) + modal form, available on
- * every page. Form draft (type / nickname / message) persists across
+ * Floating feedback button (bottom-left) + modal form, available to
+ * signed-in users. Form draft (type / message) persists across
  * opens and route changes; cleared only when the user reloads or
  * closes the tab. Submit is a single async hook so the consumer can
  * wire it to any backend without touching the UI.
  *
  * Props
  *   onSubmit(payload, file) -> Promise<{ ok: boolean, message?: string }>
- *     payload = { type, nickname, message, pageUrl }
+ *     payload = { type, message, pageUrl }
  *     file    = File | null  (an attached screenshot, if any)
  *
- *   Default onSubmit posts multipart/form-data to /api/feedback.
+ *   Default onSubmit posts multipart/form-data to /api/feedbacks.
  *   Override the prop to integrate with your real API.
  */
 
@@ -37,16 +37,15 @@ const TYPES = [
     {key: "other", label: "Khác", icon: MessageCircle, hint: "Không thuộc các mục trên"},
 ];
 
-function loadDraft() {
+function loadDraft(storageKey) {
     if (typeof window === "undefined") return null;
     try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
+        const raw = window.localStorage.getItem(storageKey);
         if (!raw) return null;
         const data = JSON.parse(raw);
         if (typeof data !== "object" || data === null) return null;
         return {
             type: typeof data.type === "string" ? data.type : "bug",
-            nickname: typeof data.nickname === "string" ? data.nickname : "",
             message: typeof data.message === "string" ? data.message : "",
         };
     } catch {
@@ -54,20 +53,20 @@ function loadDraft() {
     }
 }
 
-function saveDraft(draft) {
+function saveDraft(storageKey, draft) {
     if (typeof window === "undefined") return;
     try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+        window.localStorage.setItem(storageKey, JSON.stringify(draft));
     } catch {
         // quota / private mode — silently ignore
     }
 }
 
-export default function FeedbackWidget({onSubmit}) {
+export default function FeedbackWidget({onSubmit, accountEmail}) {
+    const storageKey = `${STORAGE_KEY}:${encodeURIComponent(String(accountEmail || "account").toLowerCase())}`;
     const [open, setOpen] = useState(false);
-    const [type, setType] = useState(() => loadDraft()?.type ?? "bug");
-    const [nickname, setNickname] = useState(() => loadDraft()?.nickname ?? "");
-    const [message, setMessage] = useState(() => loadDraft()?.message ?? "");
+    const [type, setType] = useState(() => loadDraft(storageKey)?.type ?? "bug");
+    const [message, setMessage] = useState(() => loadDraft(storageKey)?.message ?? "");
     // Files (binary) cannot be persisted to localStorage — kept in memory only.
     const [file, setFile] = useState(null);
     const [preview, setPreview] = useState(null);
@@ -80,8 +79,8 @@ export default function FeedbackWidget({onSubmit}) {
 
     // Persist draft whenever form fields change.
     useEffect(() => {
-        saveDraft({type, nickname, message});
-    }, [type, nickname, message]);
+        saveDraft(storageKey, {type, message});
+    }, [storageKey, type, message]);
 
     // Close on ESC, lock body scroll while open
     useEffect(() => {
@@ -114,11 +113,10 @@ export default function FeedbackWidget({onSubmit}) {
     // Clear draft + binary state after a successful send.
     const clearDraft = () => {
         try {
-            window.localStorage.removeItem(STORAGE_KEY);
+            window.localStorage.removeItem(storageKey);
         } catch { /* noop */
         }
         setType("bug");
-        setNickname("");
         setMessage("");
         setFile(null);
         setPreview(null);
@@ -158,9 +156,8 @@ export default function FeedbackWidget({onSubmit}) {
 
         const payload = {
             type,
-            nickname: nickname.trim() || "Ẩn danh",
             message: message.trim(),
-            pageUrl: typeof window !== "undefined" ? window.location.href : "",
+            pageUrl: typeof window !== "undefined" ? window.location.pathname : "",
         };
 
         try {
@@ -182,14 +179,13 @@ export default function FeedbackWidget({onSubmit}) {
     /* ── API plumbing ─────────────────────────────────────────────────── */
     /**
      * submitFeedback — single integration point. If no onSubmit is provided,
-     * we default to a multipart POST to /api/feedback. The consumer can
+     * we default to a multipart POST to /api/feedbacks. The consumer can
      * override by passing a different onSubmit to <FeedbackWidget />.
      */
     async function submitFeedback(payload, file, onSubmit) {
         if (onSubmit) return onSubmit(payload, file);
 
         const fd = new FormData();
-        fd.append("userName", payload.nickname);
         fd.append("category", payload.type);
         fd.append("content", payload.message);
         fd.append("pageUrl", payload.pageUrl);
@@ -254,7 +250,7 @@ export default function FeedbackWidget({onSubmit}) {
                                    bg-[color:var(--color-cream)]
                                    border border-[color:var(--color-outline-variant)]
                                    rounded-2xl shadow-[0_24px_60px_-20px_rgba(15,23,42,0.30),0_8px_20px_-8px_rgba(15,23,42,0.12)]
-                                   overflow-hidden flex flex-col"
+                                   overflow-hidden flex flex-col text-[color:var(--color-on-surface)]"
                     >
                         {/* Header */}
                         <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-4">
@@ -262,20 +258,20 @@ export default function FeedbackWidget({onSubmit}) {
                                 <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--color-primary)]">
                                     Smartfolio
                                 </p>
-                                <h2 id="fw-title" className="mt-1 text-xl font-semibold text-slate-900 tracking-tight">
+                                <h2 id="fw-title" className="mt-1 text-xl font-semibold text-[color:var(--color-on-surface)] tracking-tight">
                                     {status === "success" ? "Hoàn tất" : "Chia sẻ góp ý của bạn"}
                                 </h2>
-                                <p className="mt-1 text-sm text-slate-500">
+                                <p className="mt-1 text-sm text-[color:var(--color-on-surface-variant)]">
                                     {status === "success"
                                         ? "Góp ý đã được ghi nhận. Chúng tôi sẽ xem xét sớm nhất."
-                                        : "Mỗi góp ý giúp Smartfolio hoàn thiện hơn. Bản nháp được giữ lại cho lần sau."}
+                                        : "Góp ý được gắn với tài khoản và trang hiện tại; chỉ quản trị viên có thể xem."}
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={close}
                                 aria-label="Đóng"
-                                className="fw-focus -m-2 p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/60 transition-colors"
+                                className="fw-focus -m-2 p-2 rounded-lg text-[color:var(--color-on-surface-variant)] hover:text-[color:var(--color-on-surface)] hover:bg-white/10 transition-colors"
                             >
                                 <X className="w-5 h-5"/>
                             </button>
@@ -285,7 +281,7 @@ export default function FeedbackWidget({onSubmit}) {
                         {status === "success" ? (
                             <div className="px-6 pb-7 pt-2 flex flex-col items-center text-center">
                                 <div
-                                    className="w-12 h-12 rounded-full bg-[color:var(--color-primary)] text-white grid place-items-center">
+                                    className="w-12 h-12 rounded-full bg-[color:var(--color-primary)] text-[color:var(--color-on-primary)] grid place-items-center">
                                     <Check className="w-6 h-6" strokeWidth={2.5}/>
                                 </div>
                             </div>
@@ -294,7 +290,7 @@ export default function FeedbackWidget({onSubmit}) {
                                 {/* Type chips — 2 rows on desktop, wrap on mobile */}
                                 <fieldset>
                                     <legend
-                                        className="text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-500 mb-2">
+                                        className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--color-on-surface-variant)] mb-2">
                                         Loại góp ý
                                     </legend>
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -310,34 +306,18 @@ export default function FeedbackWidget({onSubmit}) {
                                     </div>
                                 </fieldset>
 
-                                {/* Nickname */}
-                                <div className="mt-5">
-                                    <label htmlFor="fw-nick"
-                                           className="text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-500">
-                                        Biệt danh <span
-                                        className="text-slate-400 normal-case font-normal tracking-normal">(tuỳ chọn)</span>
-                                    </label>
-                                    <input
-                                        ref={firstFieldRef}
-                                        id="fw-nick"
-                                        type="text"
-                                        value={nickname}
-                                        onChange={(e) => setNickname(e.target.value)}
-                                        maxLength={40}
-                                        placeholder="Ẩn danh"
-                                        className="fw-focus mt-1.5 w-full rounded-lg bg-white border border-[color:var(--color-outline-variant)]
-                                                   px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400
-                                                   transition-colors"
-                                    />
-                                </div>
+                                <p className="mt-4 rounded-lg bg-[color:var(--color-secondary-container)] px-3 py-2 text-xs text-[color:var(--color-on-secondary-container)]">
+                                    Được gửi từ <span className="font-semibold">{accountEmail}</span>. Chúng tôi tự ghi nhận trang hiện tại.
+                                </p>
 
                                 {/* Message */}
                                 <div className="mt-4">
                                     <label htmlFor="fw-msg"
-                                           className="text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-500">
+                                           className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--color-on-surface-variant)]">
                                         Nội dung <span className="text-rose-500">*</span>
                                     </label>
                                     <textarea
+                                        ref={firstFieldRef}
                                         id="fw-msg"
                                         value={message}
                                         onChange={(e) => setMessage(e.target.value)}
@@ -349,7 +329,7 @@ export default function FeedbackWidget({onSubmit}) {
                                                    px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400
                                                    transition-colors"
                                     />
-                                    <div className="mt-1 text-[11px] text-slate-400 text-right">
+                                    <div className="mt-1 text-[11px] text-[color:var(--color-on-surface-variant)] text-right">
                                         {message.length}/1000
                                     </div>
                                 </div>
@@ -357,9 +337,9 @@ export default function FeedbackWidget({onSubmit}) {
                                 {/* Image attachment */}
                                 <div className="mt-4">
                                     <label
-                                        className="text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-500">
+                                        className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--color-on-surface-variant)]">
                                         Ảnh đính kèm <span
-                                        className="text-slate-400 normal-case font-normal tracking-normal">(tuỳ chọn, tối đa 5MB)</span>
+                                        className="text-[color:var(--color-on-surface-variant)] normal-case font-normal tracking-normal">(tuỳ chọn, tối đa 5MB)</span>
                                     </label>
                                     <div className="mt-1.5 flex items-center gap-3 flex-wrap">
                                         <button
@@ -368,7 +348,7 @@ export default function FeedbackWidget({onSubmit}) {
                                             className="fw-focus inline-flex items-center gap-2 rounded-lg bg-white
                                                        border border-[color:var(--color-outline-variant)]
                                                        px-3 py-2 text-sm text-slate-700
-                                                       hover:border-[color:var(--color-primary)] hover:text-[color:var(--color-primary)]
+                                                       hover:border-[color:var(--color-primary)] hover:text-[color:var(--color-on-primary-container)]
                                                        transition-colors"
                                         >
                                             <ImagePlus className="w-4 h-4"/>
@@ -381,11 +361,11 @@ export default function FeedbackWidget({onSubmit}) {
                                                          className="w-9 h-9 rounded-md object-cover border border-[color:var(--color-outline-variant)]"/>
                                                 )}
                                                 <span
-                                                    className="text-xs text-slate-500 truncate max-w-[160px]">{file.name}</span>
+                                                    className="text-xs text-[color:var(--color-on-surface-variant)] truncate max-w-[160px]">{file.name}</span>
                                                 <button
                                                     type="button"
                                                     onClick={() => setFile(null)}
-                                                    className="text-slate-400 hover:text-rose-500 transition-colors"
+                                                    className="text-[color:var(--color-on-surface-variant)] hover:text-[color:var(--color-error)] transition-colors"
                                                     aria-label="Gỡ ảnh"
                                                 >
                                                     <X className="w-4 h-4"/>
@@ -404,7 +384,7 @@ export default function FeedbackWidget({onSubmit}) {
 
                                 {/* Error */}
                                 {errorMsg && (
-                                    <p className="mt-4 text-sm text-rose-600">{errorMsg}</p>
+                                    <p className="mt-4 text-sm text-[color:var(--color-error)]">{errorMsg}</p>
                                 )}
 
                                 {/* Actions */}
@@ -412,8 +392,8 @@ export default function FeedbackWidget({onSubmit}) {
                                     <button
                                         type="button"
                                         onClick={close}
-                                        className="fw-focus px-4 py-2.5 rounded-lg text-sm font-medium text-slate-600
-                                                   hover:text-slate-900 hover:bg-white/60 transition-colors"
+                                        className="fw-focus px-4 py-2.5 rounded-lg text-sm font-medium text-[color:var(--color-on-surface-variant)]
+                                                   hover:text-[color:var(--color-on-surface)] hover:bg-white/10 transition-colors"
                                     >
                                         Đóng
                                     </button>
@@ -421,7 +401,7 @@ export default function FeedbackWidget({onSubmit}) {
                                         type="submit"
                                         disabled={status === "submitting"}
                                         className="fw-ink inline-flex items-center gap-2 px-5 py-2.5 rounded-lg
-                                                   bg-[color:var(--color-primary)] text-white
+                                                   bg-[color:var(--color-primary)] text-[color:var(--color-on-primary)]
                                                    border border-[color:var(--color-primary)]
                                                    text-sm font-semibold tracking-tight
                                                    shadow-[0_4px_12px_-4px_rgba(11,60,143,0.45)]
@@ -464,8 +444,8 @@ function TypeChip({active, onClick, icon: Icon, label}) {
                 "fw-focus inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium",
                 "border transition-all duration-200",
                 active
-                    ? "bg-[color:var(--color-primary)] text-white border-[color:var(--color-primary)] shadow-[0_4px_12px_-4px_rgba(11,60,143,0.45)]"
-                    : "bg-white text-slate-700 border-[color:var(--color-outline-variant)] hover:border-[color:var(--color-primary)] hover:text-[color:var(--color-primary)]",
+                    ? "bg-[color:var(--color-primary)] text-[color:var(--color-on-primary)] border-[color:var(--color-primary)] shadow-[0_4px_12px_-4px_rgba(11,60,143,0.45)]"
+                    : "bg-white text-slate-700 border-[color:var(--color-outline-variant)] hover:border-[color:var(--color-primary)] hover:text-[color:var(--color-on-primary-container)]",
             ].join(" ")}
         >
             <Icon className="w-4 h-4" strokeWidth={2}/>
