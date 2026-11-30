@@ -7,6 +7,7 @@ export function createAuthSession(client, storage) {
     let revision = 0;
     let loginEventId = 0;
     let pending;
+    let profilePending;
     let logoutRequest;
     const listeners = new Set();
     const publish = value => { state = value; listeners.forEach(listener => listener()); };
@@ -14,6 +15,7 @@ export function createAuthSession(client, storage) {
     const expire = (sessionExpired = false) => {
         revision++;
         pending = undefined;
+        profilePending = undefined;
         clear();
         publish({ status: 'guest', profile: null, authorizationRole: null, error: '', sessionExpired });
     };
@@ -25,12 +27,47 @@ export function createAuthSession(client, storage) {
             return Promise.resolve(null);
         }
         const attempt = revision;
-        const background = state.status === 'profile-loading' || state.status === 'profile-error';
         const loginEvent = state.loginEvent;
         let authorizationRole = null;
-        let permissionResolved = false;
         let permissionProfile = null;
-        publish({ status: background ? 'profile-loading' : 'checking', profile: null, authorizationRole, error: '', sessionExpired: false, loginEvent });
+        publish({ status: 'checking', profile: null, authorizationRole, error: '', sessionExpired: false, loginEvent });
+
+        const loadFullProfile = () => {
+            if (profilePending) return profilePending;
+            const request = Promise.resolve().then(() => client.get('/auth/me')).then(response => {
+                const additionalProfile = response.data?.result || response.data?.data || response.data;
+                if (!additionalProfile || typeof additionalProfile !== 'object' || Array.isArray(additionalProfile)) {
+                    throw new Error('Thông tin hồ sơ chưa hợp lệ. Vui lòng thử lại.');
+                }
+                const profile = { ...additionalProfile, ...permissionProfile };
+                if (attempt !== revision) return null;
+                storage.setItem('userProfile', JSON.stringify(profile));
+                publish({ status: 'authenticated', profile, authorizationRole, error: '', sessionExpired: false, loginEvent });
+                return profile;
+            }).catch(error => {
+                if (attempt !== revision) return null;
+                if (error.sessionExpired) {
+                    expire(true);
+                    return null;
+                }
+                publish({
+                    status: 'profile-error',
+                    profile: permissionProfile,
+                    authorizationRole,
+                    error: error?.isAxiosError || error?.response || error?.request
+                        ? getApiErrorMessage(error, 'Không tải được thông tin tài khoản. Vui lòng thử lại.')
+                        : error?.message || 'Không tải được thông tin tài khoản. Vui lòng thử lại.',
+                    sessionExpired: false,
+                    loginEvent,
+                });
+                throw error;
+            }).finally(() => {
+                if (profilePending === request) profilePending = undefined;
+            });
+            profilePending = request;
+            return request;
+        };
+
         const request = Promise.resolve().then(async () => {
             try {
                 const permissionResponse = await client.get('/auth/permissions');
@@ -48,21 +85,11 @@ export function createAuthSession(client, storage) {
                     status: permissionData.status,
                     fullName: permissionData.fullName,
                 };
-                permissionResolved = true;
                 if (attempt !== revision) return null;
                 storage.setItem('userProfile', JSON.stringify(permissionProfile));
                 publish({ status: 'profile-loading', profile: permissionProfile, authorizationRole, error: '', sessionExpired: false, loginEvent });
-
-                const response = await client.get('/auth/me');
-                const additionalProfile = response.data?.result || response.data?.data || response.data;
-                if (!additionalProfile || typeof additionalProfile !== 'object' || Array.isArray(additionalProfile)) {
-                    throw new Error('Thông tin hồ sơ chưa hợp lệ. Vui lòng thử lại.');
-                }
-                const profile = { ...additionalProfile, ...permissionProfile };
-                if (attempt !== revision) return null;
-                storage.setItem('userProfile', JSON.stringify(profile));
-                publish({ status: 'authenticated', profile, authorizationRole, error: '', sessionExpired: false, loginEvent });
-                return profile;
+                loadFullProfile().catch(() => {});
+                return permissionProfile;
             } catch (error) {
                 if (attempt !== revision) return null;
                 if (error.sessionExpired) {
@@ -70,7 +97,7 @@ export function createAuthSession(client, storage) {
                     return null;
                 }
                 publish({
-                    status: background || permissionResolved ? 'profile-error' : 'error',
+                    status: 'error',
                     profile: permissionProfile,
                     authorizationRole,
                     error: error?.isAxiosError || error?.response || error?.request
@@ -81,7 +108,7 @@ export function createAuthSession(client, storage) {
                 });
                 throw error;
             } finally {
-                if (attempt === revision) pending = undefined;
+                if (pending === request) pending = undefined;
             }
         });
         pending = request;
@@ -97,6 +124,7 @@ export function createAuthSession(client, storage) {
             const refreshToken = storage.getItem('refreshToken');
             revision++;
             pending = undefined;
+            profilePending = undefined;
             const attempt = revision;
             clear();
             publish({ status: 'logging-out', profile: state.profile, authorizationRole: state.authorizationRole, error: '' });
@@ -112,9 +140,10 @@ export function createAuthSession(client, storage) {
             }).finally(() => { logoutRequest = undefined; });
             return logoutRequest;
         },
-        login(tokens, method = 'email') {
+        async login(tokens, method = 'email') {
             revision++;
             pending = undefined;
+            profilePending = undefined;
             storage.removeItem('userProfile');
             storage.setItem('accessToken', tokens.accessToken);
             if (tokens.refreshToken) storage.setItem('refreshToken', tokens.refreshToken);
@@ -127,8 +156,16 @@ export function createAuthSession(client, storage) {
                 sessionExpired: false,
                 loginEvent: { id: ++loginEventId, method },
             });
-            verify().catch(() => {});
-            return Promise.resolve(null);
+            try {
+                const permissionProfile = await verify();
+                if (!permissionProfile) {
+                    throw new Error('Không xác minh được quyền tài khoản. Vui lòng đăng nhập lại.');
+                }
+                return permissionProfile;
+            } catch (error) {
+                expire();
+                throw error;
+            }
         },
         updateProfile(update) {
             if (state.status !== 'authenticated') return;

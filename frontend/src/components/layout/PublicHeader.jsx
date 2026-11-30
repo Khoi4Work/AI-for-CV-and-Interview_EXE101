@@ -107,7 +107,7 @@ export function Header() {
             </nav>
 
             <div className="flex items-center gap-md relative">
-                {isHome && <AdminEntryLink />}
+                <AdminEntryLink />
                 <button className="text-on-surface-variant hover:text-on-surface transition-colors p-xs"
                         aria-label="Notifications">
                     <span className="material-symbols-outlined">notifications</span>
