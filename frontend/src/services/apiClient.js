@@ -84,6 +84,7 @@ apiClient.interceptors.response.use(
 export default apiClient;
 
 const TECHNICAL_ERROR_TERMS = /\b(?:api|http|cors|json|backend|frontend|server|token|exception|stack\s*trace|analysisid|dto|sql|endpoint|request|response|jwt|oauth|uuid|internal|unexpected|unable to|failed to|schema|payload|database|connection refused|timed out|timeout)\b|\bde-?seriali[sz](?:ation|e|ing)?\b|\bseriali[sz](?:ation|e|ing)?\b|\bfield evidence\b|\bvalidation\b|\bstatus code\b|\bđộ đầy đủ\b|\btrích xuất\b|\bxác minh\b/i;
+const SERVICE_UNAVAILABLE_MESSAGE = 'Hệ thống đang bảo trì hoặc tạm thời không khả dụng. Vui lòng thử lại sau ít phút.';
 
 export const getUserFriendlyMessage = (message, fallback = 'Đã xảy ra sự cố. Vui lòng thử lại.') => {
     if (typeof message !== 'string' || !message.trim()) return fallback;
@@ -121,27 +122,15 @@ export const getApiErrorMessage = (error, fallback = 'Yêu cầu chưa thực hi
     if (response) {
         const body = response.data;
         const message = body?.message || body?.error?.message;
-        const details = body?.errors && Object.values(body.errors).filter(Boolean).join(' ');
-        if (message) {
-            const friendlyMessage = getUserFriendlyMessage(details ? `${message} ${details}` : message, '');
-            if (friendlyMessage) return friendlyMessage;
+        if (typeof message === 'string' && message.trim()) {
+            return message.trim();
         }
-        if (response.status === 413) return 'Tệp tải lên vượt quá giới hạn dung lượng cho phép (5 MB).';
-        if (response.status === 400 || response.status === 422) return 'Thông tin chưa đúng hoặc chưa đủ. Vui lòng kiểm tra lại.';
-        if (response.status === 401) return 'Vui lòng đăng nhập để tiếp tục.';
-        if (response.status === 403) return 'Bạn chưa được phép thực hiện thao tác này.';
-        if (response.status === 404) return 'Không tìm thấy thông tin cần thiết. Vui lòng tải lại trang.';
-        if (response.status === 409) return 'Thông tin vừa thay đổi hoặc đã tồn tại. Vui lòng tải lại trang rồi thử lại.';
-        if (response.status === 429) return 'Bạn thao tác quá nhanh. Vui lòng chờ một chút rồi thử lại.';
-        if (response.status >= 500) return 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.';
-        return fallback;
+        return SERVICE_UNAVAILABLE_MESSAGE;
     }
 
-    if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') {
-        return 'Thao tác mất nhiều thời gian hơn dự kiến. Vui lòng thử lại.';
-    }
-    if (error?.code === 'ERR_NETWORK' || error?.request) {
-        return 'Không thể kết nối để hoàn tất thao tác. Hãy kiểm tra kết nối mạng rồi thử lại.';
+    if (error?.isAxiosError || error?.request || ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(error?.code)
+        || (error?.name === 'TypeError' && /failed to fetch|network request failed|load failed/i.test(error.message || ''))) {
+        return SERVICE_UNAVAILABLE_MESSAGE;
     }
     return getUserFriendlyMessage(error?.message, fallback);
 };
