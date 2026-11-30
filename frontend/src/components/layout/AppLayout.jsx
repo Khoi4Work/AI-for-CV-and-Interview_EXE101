@@ -318,7 +318,7 @@ function AppLayout() {
           </span>
                 </div>
             )}
-            {authStatus === 'authenticated' && profile?.email && (
+            {['profile-loading', 'profile-error', 'authenticated'].includes(authStatus) && profile?.email && (
                 <FeedbackWidget key={profile.email} accountEmail={profile.email}/>
             )}
         </div>

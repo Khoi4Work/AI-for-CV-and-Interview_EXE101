@@ -27,26 +27,41 @@ export function createAuthSession(client, storage) {
         const attempt = revision;
         const background = state.status === 'profile-loading' || state.status === 'profile-error';
         const loginEvent = state.loginEvent;
-        let authorizationRole = state.authorizationRole || state.profile?.role || null;
-        let permissionResolved = Boolean(authorizationRole);
+        let authorizationRole = null;
+        let permissionResolved = false;
+        let permissionProfile = null;
         publish({ status: background ? 'profile-loading' : 'checking', profile: null, authorizationRole, error: '', sessionExpired: false, loginEvent });
         const request = Promise.resolve().then(async () => {
             try {
-                if (!authorizationRole) {
-                    const permissionResponse = await client.get('/auth/permissions');
-                    const permissionData = permissionResponse.data?.result || permissionResponse.data?.data || permissionResponse.data;
-                    authorizationRole = typeof permissionData === 'string' ? permissionData : permissionData?.role;
-                    if (!ROLES.has(authorizationRole)) throw new Error('Vai trò tài khoản không hợp lệ. Vui lòng thử lại.');
-                    permissionResolved = true;
-                    if (attempt !== revision) return null;
-                    publish({ status: 'profile-loading', profile: null, authorizationRole, error: '', sessionExpired: false, loginEvent });
+                const permissionResponse = await client.get('/auth/permissions');
+                const permissionData = permissionResponse.data?.result || permissionResponse.data?.data || permissionResponse.data;
+                authorizationRole = permissionData?.role;
+                if (!ROLES.has(authorizationRole)
+                    || !permissionData?.email
+                    || typeof permissionData?.status !== 'string'
+                    || typeof permissionData?.fullName !== 'string') {
+                    throw new Error('Thông tin quyền và tài khoản chưa hợp lệ. Vui lòng thử lại.');
                 }
+                permissionProfile = {
+                    role: authorizationRole,
+                    email: permissionData.email,
+                    status: permissionData.status,
+                    fullName: permissionData.fullName,
+                };
+                permissionResolved = true;
+                if (attempt !== revision) return null;
+                storage.setItem('userProfile', JSON.stringify(permissionProfile));
+                publish({ status: 'profile-loading', profile: permissionProfile, authorizationRole, error: '', sessionExpired: false, loginEvent });
+
                 const response = await client.get('/auth/me');
-                const profile = response.data?.result || response.data?.data || response.data;
-                if (!profile?.email || !ROLES.has(profile.role)) throw new Error('Thông tin tài khoản chưa hợp lệ. Vui lòng thử lại.');
+                const additionalProfile = response.data?.result || response.data?.data || response.data;
+                if (!additionalProfile || typeof additionalProfile !== 'object' || Array.isArray(additionalProfile)) {
+                    throw new Error('Thông tin hồ sơ chưa hợp lệ. Vui lòng thử lại.');
+                }
+                const profile = { ...additionalProfile, ...permissionProfile };
                 if (attempt !== revision) return null;
                 storage.setItem('userProfile', JSON.stringify(profile));
-                publish({ status: 'authenticated', profile, authorizationRole: profile.role, error: '', sessionExpired: false, loginEvent });
+                publish({ status: 'authenticated', profile, authorizationRole, error: '', sessionExpired: false, loginEvent });
                 return profile;
             } catch (error) {
                 if (attempt !== revision) return null;
@@ -56,7 +71,7 @@ export function createAuthSession(client, storage) {
                 }
                 publish({
                     status: background || permissionResolved ? 'profile-error' : 'error',
-                    profile: null,
+                    profile: permissionProfile,
                     authorizationRole,
                     error: error?.isAxiosError || error?.response || error?.request
                         ? getApiErrorMessage(error, 'Không tải được thông tin tài khoản. Vui lòng thử lại.')
@@ -107,7 +122,7 @@ export function createAuthSession(client, storage) {
             publish({
                 status: 'profile-loading',
                 profile: null,
-                authorizationRole: ROLES.has(tokens.role) ? tokens.role : null,
+                authorizationRole: null,
                 error: '',
                 sessionExpired: false,
                 loginEvent: { id: ++loginEventId, method },

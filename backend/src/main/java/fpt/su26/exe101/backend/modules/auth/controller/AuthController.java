@@ -121,9 +121,8 @@ public class AuthController {
     }
 
     @GetMapping("/permissions")
-    public ResponseEntity<ApiResponse<String>> getPermissions(@AuthenticationPrincipal UserDetails userDetails) {
-        Account account = accountService.getAccountByEmail(userDetails.getUsername());
-        return ResponseEntity.ok(ApiResponse.success(account.getRole().name()));
+    public ResponseEntity<ApiResponse<PermissionProfileResponseDTO>> getPermissions(@AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(accountService.getPermissionProfile(userDetails.getUsername())));
     }
 
     @PostMapping("/invite")

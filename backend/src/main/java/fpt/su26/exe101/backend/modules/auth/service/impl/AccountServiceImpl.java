@@ -265,15 +265,11 @@ public class AccountServiceImpl implements AccountService {
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Account quota not found"));
 
         Map<String, Object> profile = new HashMap<>();
-        profile.put("email", account.getEmail());
         profile.put("provider", account.getProvider());
-        profile.put("role", account.getRole());
-        profile.put("status", account.getStatus());
 
         if (isAttendanceRole(account.getRole())) {
             Attendance attendance = attendanceRepository.findByAccount(account);
             AttendanceInfo info = (attendance != null) ? attendanceInfoRepository.findByAttendance(attendance) : null;
-            profile.put("fullName", attendance != null ? attendance.getDisplayName() : account.getEmail());
             if (info != null) {
                 profile.put("bio", info.getBio());
                 profile.put("careerGoal", info.getCareerGoal());
@@ -288,7 +284,6 @@ public class AccountServiceImpl implements AccountService {
         } else if (account.getRole() == AccountRole.PARTNER) {
             Partner partner = partnerRepository.findByAccount(account);
             PartnerInfo info = (partner != null) ? partnerInfoRepository.findByPartner(partner) : null;
-            profile.put("fullName", partner != null ? partner.getCompanyName() : account.getEmail());
             if (info != null) {
                 profile.put("industry", info.getIndustry());
                 profile.put("companySize", info.getCompanySize());
@@ -299,8 +294,6 @@ public class AccountServiceImpl implements AccountService {
                 profile.put("portfolio", info.getPortfolio());
                 profile.put("github", info.getGithub());
             }
-        } else {
-            profile.put("fullName", account.getEmail());
         }
 
         String planName = quotaService.getCvPlan(account.getId()).name();
@@ -325,6 +318,28 @@ public class AccountServiceImpl implements AccountService {
         profile.put("quota", quotaDetails);
 
         return profile;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PermissionProfileResponseDTO getPermissionProfile(String email) {
+        Account account = accountRepository.findByEmail(email)
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, "Account not found"));
+
+        String fullName = account.getEmail();
+        if (isAttendanceRole(account.getRole())) {
+            Attendance attendance = attendanceRepository.findByAccount(account);
+            if (attendance != null && attendance.getDisplayName() != null && !attendance.getDisplayName().isBlank()) {
+                fullName = attendance.getDisplayName();
+            }
+        } else if (account.getRole() == AccountRole.PARTNER) {
+            Partner partner = partnerRepository.findByAccount(account);
+            if (partner != null && partner.getCompanyName() != null && !partner.getCompanyName().isBlank()) {
+                fullName = partner.getCompanyName();
+            }
+        }
+
+        return PermissionProfileResponseDTO.from(account, fullName);
     }
 
     private boolean isAttendanceRole(AccountRole role) {
