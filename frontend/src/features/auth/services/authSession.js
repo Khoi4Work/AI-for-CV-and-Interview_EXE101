@@ -1,3 +1,5 @@
+import { getApiErrorMessage } from '../../../services/apiClient.js';
+
 const ROLES = new Set(['ADMIN', 'ATTENDANCE', 'PARTNER', 'TESTER']);
 
 export function createAuthSession(client, storage) {
@@ -34,7 +36,7 @@ export function createAuthSession(client, storage) {
                     const permissionResponse = await client.get('/auth/permissions');
                     const permissionData = permissionResponse.data?.result || permissionResponse.data?.data || permissionResponse.data;
                     authorizationRole = typeof permissionData === 'string' ? permissionData : permissionData?.role;
-                    if (!ROLES.has(authorizationRole)) throw new Error('Không xác minh được quyền tài khoản. Vui lòng thử lại.');
+                    if (!ROLES.has(authorizationRole)) throw new Error('Vai trò tài khoản không hợp lệ. Vui lòng thử lại.');
                     permissionResolved = true;
                     if (attempt !== revision) return null;
                     publish({ status: 'profile-loading', profile: null, authorizationRole, error: '', sessionExpired: false, loginEvent });
@@ -56,7 +58,9 @@ export function createAuthSession(client, storage) {
                     status: background || permissionResolved ? 'profile-error' : 'error',
                     profile: null,
                     authorizationRole,
-                    error: 'Không tải được thông tin tài khoản. Vui lòng thử lại.',
+                    error: error?.isAxiosError || error?.response || error?.request
+                        ? getApiErrorMessage(error, 'Không tải được thông tin tài khoản. Vui lòng thử lại.')
+                        : error?.message || 'Không tải được thông tin tài khoản. Vui lòng thử lại.',
                     sessionExpired: false,
                     loginEvent,
                 });

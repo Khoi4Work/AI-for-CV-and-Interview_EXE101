@@ -7,6 +7,7 @@ import { Footer } from './Footer.jsx';
 import ProtectedRoute from '../ProtectedRoute.jsx';
 import AdminRoute from '../../features/admin/components/AdminRoute.jsx';
 import AdminArea from '../../features/admin/pages/AdminArea.jsx';
+import FeedbackWidget from '../../features/feedback/components/FeedbackWidget.jsx';
 import LandingPage from '../../pages/LandingPage.jsx';
 import Home from '../../pages/Home.jsx';
 import Login from '../../features/auth/pages/Login.jsx';
@@ -160,7 +161,7 @@ function ResultGuard({children}) {
 }
 
 function AppLayout() {
-    const {isLoggedIn, profile} = useAuth();
+    const {isLoggedIn, authStatus, profile} = useAuth();
     const {notificationsCount, showToast, toast} = useApp();
     const location = useLocation();
     const [sidebarState, setSidebarState] = React.useState({path: location.pathname, open: false});
@@ -317,7 +318,9 @@ function AppLayout() {
           </span>
                 </div>
             )}
-            {/* Global feedback widget — available on every page */}
+            {authStatus === 'authenticated' && profile?.email && (
+                <FeedbackWidget key={profile.email} accountEmail={profile.email}/>
+            )}
         </div>
     );
 }
