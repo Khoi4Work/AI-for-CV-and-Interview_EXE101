@@ -13,4 +13,5 @@ public interface AccountService {
     Account getAccountByEmail(String email);
     void changePassword(String email, ChangePasswordRequestDTO request);
     java.util.Map<String, Object> getFullProfile(String email);
+    PermissionProfileResponseDTO getPermissionProfile(String email);
 }
